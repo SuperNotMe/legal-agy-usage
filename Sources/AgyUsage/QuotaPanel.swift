@@ -15,6 +15,8 @@ struct QuotaPanel: View {
     let store: QuotaStore
 
     @AppStorage("showThirdParty") private var showThirdParty = false
+    // 应用本身不用这个值；钩子脚本 refresh-quota.sh 用 `defaults read` 读取它，决定两次查询的最小间隔。
+    @AppStorage("refreshIntervalMinutes") private var refreshIntervalMinutes = 5
 
     var body: some View {
         VStack(spacing: Metrics.padding) {
@@ -40,18 +42,35 @@ struct QuotaPanel: View {
 
     private var footer: some View {
         HStack {
-            Toggle("显示 Claude / GPT", isOn: $showThirdParty)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
+            if let updatedAgo = store.updatedAgo {
+                Text(updatedAgo)
+            }
             Spacer()
-            Button("退出") { NSApplication.shared.terminate(nil) }
-                .keyboardShortcut("q")
-                .buttonStyle(.borderless)
+            settingsMenu
         }
-        .font(.callout)
+        .font(.caption)
         .foregroundStyle(.secondary)
         .padding(.horizontal, Metrics.cardPadding)
         .padding(.bottom, 2)
+    }
+
+    // macOS 27 默认隐藏菜单项图标，所以菜单项只用文字。
+    private var settingsMenu: some View {
+        Menu {
+            Toggle("显示 Claude / GPT", isOn: $showThirdParty)
+            Picker("刷新间隔", selection: $refreshIntervalMinutes) {
+                ForEach([5, 15, 30, 60], id: \.self) { Text("\($0) 分钟").tag($0) }
+            }
+            .pickerStyle(.menu)
+            Divider()
+            Button("退出") { NSApplication.shared.terminate(nil) }
+                .keyboardShortcut("q")
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
     }
 }
 

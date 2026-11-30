@@ -1,7 +1,7 @@
 import Foundation
 
 // 额度文件的模型，以及把它变成界面显示值的纯函数。
-// 文件由 agy 的 statusLine 钩子（scripts/statusline.sh）写入；应用只读它。
+// 文件由 agy 的 statusLine（scripts/statusline.sh）和钩子（scripts/refresh-quota.sh）写入；应用只读它。
 
 /// 文件里的一项额度。`remaining_fraction` 和 `remaining_amount` 二选一。
 struct QuotaEntry: Decodable {
@@ -59,10 +59,20 @@ private let knownGroups = [
     (prefix: GroupPrefix.thirdParty, title: "Claude / GPT"),
 ]
 
-/// 返回文件的 `quota` 字段；内容无法解析时返回 nil。
-func parseQuota(_ data: Data) -> [String: QuotaEntry]? {
-    struct QuotaFile: Decodable { var quota: [String: QuotaEntry] }
-    return try? JSONDecoder().decode(QuotaFile.self, from: data).quota
+/// 额度文件。只解析用到的字段，其他字段（例：`source`、`plan_tier`）忽略。
+struct QuotaFile: Decodable {
+    var updatedAt: String?
+    var quota: [String: QuotaEntry]
+
+    enum CodingKeys: String, CodingKey {
+        case updatedAt = "updated_at"
+        case quota
+    }
+}
+
+/// 内容无法解析时返回 nil。
+func parseQuotaFile(_ data: Data) -> QuotaFile? {
+    try? JSONDecoder().decode(QuotaFile.self, from: data)
 }
 
 func buildGroups(_ quota: [String: QuotaEntry], now: Date) -> [QuotaGroup] {
@@ -129,4 +139,13 @@ func resetCountdown(from now: Date, to resetAt: Date) -> String {
     if days > 0 { return hours > 0 ? "\(days)天\(hours)小时后重置" : "\(days)天后重置" }
     if hours > 0 { return minutes > 0 ? "\(hours)小时\(minutes)分后重置" : "\(hours)小时后重置" }
     return "\(max(minutes, 1))分后重置"
+}
+
+/// 例：刚刚更新、12分钟前更新、3小时前更新、2天前更新。不足 1 分钟（含时钟误差导致的未来时间）写「刚刚更新」。
+func updatedAgoText(from updatedAt: Date, now: Date) -> String {
+    let minutes = Int(now.timeIntervalSince(updatedAt)) / 60
+    if minutes < 1 { return "刚刚更新" }
+    if minutes < 60 { return "\(minutes)分钟前更新" }
+    if minutes < 24 * 60 { return "\(minutes / 60)小时前更新" }
+    return "\(minutes / (24 * 60))天前更新"
 }

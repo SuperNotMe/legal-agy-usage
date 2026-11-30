@@ -5,10 +5,10 @@ import Testing
 private let now = try! Date("2026-11-30T00:00:00Z", strategy: .iso8601)
 private let future = "2026-12-01T00:00:00Z"
 
-/// 用 JSON 文本构造分组，同时覆盖 parseQuota。
+/// 用 JSON 文本构造分组，同时覆盖 parseQuotaFile。
 private func groups(_ quotaJSON: String) -> [QuotaGroup] {
-    let quota = parseQuota(Data(#"{"quota":{\#(quotaJSON)}}"#.utf8))!
-    return buildGroups(quota, now: now)
+    let file = parseQuotaFile(Data(#"{"quota":{\#(quotaJSON)}}"#.utf8))!
+    return buildGroups(file.quota, now: now)
 }
 
 private func entry(_ fraction: Double, reset: String = future) -> String {
@@ -85,5 +85,32 @@ func countdown(seconds: Int, expected: String) {
     #expect(menuBarText(result) == "97%")
     #expect(menuBarText(groups(#""gemini-5h":\#(entry(0.3, reset: "1970-01-01T00:00:00Z"))"#)) == "100%")
     #expect(menuBarText([]) == "—")
-    #expect(parseQuota(Data("not json".utf8)) == nil)
+    #expect(parseQuotaFile(Data("not json".utf8)) == nil)
+}
+
+@Test func fileIgnoresUnknownFields() {
+    let json = #"""
+        {"updated_at":"2026-11-30T00:00:00Z","source":"usage","plan_tier":"Google AI Ultra",
+         "quota":{"gemini-5h":{"remaining_fraction":0.5,"reset_time":"\#(future)","reset_in_seconds":86400}}}
+        """#
+    let file = parseQuotaFile(Data(json.utf8))!
+    #expect(file.updatedAt == "2026-11-30T00:00:00Z")
+    #expect(file.quota.keys.sorted() == ["gemini-5h"])
+    #expect(parseQuotaFile(Data(#"{"quota":{}}"#.utf8))?.updatedAt == nil)
+}
+
+private let updatedAgoCases: [(seconds: Int, expected: String)] = [
+    (-30, "刚刚更新"),
+    (59, "刚刚更新"),
+    (60, "1分钟前更新"),
+    (59 * 60 + 59, "59分钟前更新"),
+    (3600, "1小时前更新"),
+    (23 * 3600 + 59 * 60, "23小时前更新"),
+    (86400, "1天前更新"),
+    (3 * 86400 + 5 * 3600, "3天前更新"),
+]
+
+@Test(arguments: updatedAgoCases)
+func updatedAgo(seconds: Int, expected: String) {
+    #expect(updatedAgoText(from: now.addingTimeInterval(TimeInterval(-seconds)), now: now) == expected)
 }

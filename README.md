@@ -1,14 +1,19 @@
 # Agy Usage
 
-在 macOS 菜单栏显示 Antigravity CLI（`agy`）的剩余额度。应用只读本地文件 `~/Library/Application Support/agy-usage/quota.json`，不启动 `agy`，不访问网络。
+在 macOS 菜单栏显示 Antigravity CLI（`agy`）的剩余额度。应用只读本地文件 `~/Library/Application Support/agy-usage/quota.json`，不启动 `agy`，不访问网络。文件由 agy 的钩子和 statusLine 写入。
 
-## 1. 安装 statusline 脚本
+## 1. 安装脚本和钩子
 
 ```sh
-install -m 755 scripts/statusline.sh ~/.gemini/antigravity-cli/statusline.sh
+scripts/install-hooks.sh
 ```
 
-在 `~/.gemini/antigravity-cli/settings.json` 中加入：
+脚本做以下两件事：
+
+- 安装 `statusline.sh` 和 `refresh-quota.sh` 到 `~/.gemini/antigravity-cli/`。
+- 在 `~/.gemini/config/hooks.json` 中登记 `agy-usage` 钩子组。会话开始和每轮回复结束时，钩子在后台运行 `agy -p "/usage"` 刷新额度。两次刷新的最小间隔在面板菜单中设置。
+
+终端里的 `agy` 还可以用 statusLine 刷新额度。在 `~/.gemini/antigravity-cli/settings.json` 中加入：
 
 ```json
 "statusLine": {

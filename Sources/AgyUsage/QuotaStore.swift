@@ -10,12 +10,13 @@ final class QuotaStore {
     static let file = directory.appending(path: "quota.json")
 
     private(set) var groups: [QuotaGroup] = []
+    private(set) var updatedAgo: String? // 例：12分钟前更新；文件里没有 updated_at 时没有
 
     @ObservationIgnored private var directoryWatcher: DispatchSourceFileSystemObject?
 
     init() {
         reload()
-        // 倒计时按当前时间现算，所以即使文件没变也要定时刷新。
+        // 倒计时和更新时间按当前时间现算，所以即使文件没变也要定时刷新。
         Task { [weak self] in
             while true {
                 try? await Task.sleep(for: .seconds(60))
@@ -27,8 +28,11 @@ final class QuotaStore {
 
     private func reload() {
         watchDirectoryIfNeeded()
-        let quota = (try? Data(contentsOf: Self.file)).flatMap(parseQuota)
-        groups = quota.map { buildGroups($0, now: .now) } ?? []
+        let file = (try? Data(contentsOf: Self.file)).flatMap(parseQuotaFile)
+        let now = Date.now
+        groups = file.map { buildGroups($0.quota, now: now) } ?? []
+        let updatedAt = file?.updatedAt.flatMap { try? Date($0, strategy: .iso8601) }
+        updatedAgo = updatedAt.map { updatedAgoText(from: $0, now: now) }
     }
 
     // 钩子脚本先写临时文件再改名覆盖，文件的 inode 会变，所以监听目录而不是文件。

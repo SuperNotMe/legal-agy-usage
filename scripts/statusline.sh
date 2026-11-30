@@ -10,5 +10,5 @@ esac
 
 dir="$HOME/Library/Application Support/agy-usage"
 mkdir -p "$dir"
-printf '%s' "$input" | /usr/bin/jq -c '{updated_at: (now | todate), plan_tier, quota}' > "$dir/quota.json.tmp" \
+printf '%s' "$input" | /usr/bin/jq -c '{updated_at: (now | todate), source: "statusline", plan_tier, quota}' > "$dir/quota.json.tmp" \
   && mv "$dir/quota.json.tmp" "$dir/quota.json"
