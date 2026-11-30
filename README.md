@@ -1,6 +1,6 @@
 # Agy Usage
 
-在 Tinycast 菜单栏显示 Antigravity CLI（`agy`）的剩余额度。插件只读本地文件 `~/Library/Application Support/agy-usage/quota.json`，不启动 `agy`，不访问网络。
+在 macOS 菜单栏显示 Antigravity CLI（`agy`）的剩余额度。应用只读本地文件 `~/Library/Application Support/agy-usage/quota.json`，不启动 `agy`，不访问网络。
 
 ## 1. 安装 statusline 脚本
 
@@ -24,12 +24,14 @@ install -m 755 scripts/statusline.sh ~/.gemini/antigravity-cli/statusline.sh
 ## 2. 构建
 
 ```sh
-pnpm install
-pnpm build
+scripts/build-app.sh
 ```
 
-产物在 `build/`。
+产物是 `build/AgyUsage.app`。
 
-## 3. 导入 Tinycast
+## 3. 安装并打开
 
-设置 → Extensions，打开 Enable extensions。在 Install 区的 Add from folder 点 Choose…，选择 `build/`。然后在 Installed 区的 Agy Usage 命令上打开 Show in menu bar。
+```sh
+cp -R build/AgyUsage.app /Applications/
+open /Applications/AgyUsage.app
+```

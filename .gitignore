@@ -1,3 +1,2 @@
-node_modules/
+.build/
 build/
-raycast-env.d.ts
