@@ -17,6 +17,7 @@ struct QuotaPanel: View {
     @AppStorage("showThirdParty") private var showThirdParty = false
     // 应用本身不用这个值；钩子脚本 refresh-quota.sh 用 `defaults read` 读取它，决定两次查询的最小间隔。
     @AppStorage("refreshIntervalMinutes") private var refreshIntervalMinutes = 5
+    @AppStorage(MenuBarBucket.defaultsKey) private var menuBarBucket = MenuBarBucket.defaultID
 
     var body: some View {
         VStack(spacing: Metrics.padding) {
@@ -26,7 +27,9 @@ struct QuotaPanel: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
             } else {
-                ForEach(visibleGroups(store.groups, showThirdParty: showThirdParty)) { GroupCard(group: $0) }
+                ForEach(visibleGroups(store.groups, showThirdParty: showThirdParty)) {
+                    GroupCard(group: $0, menuBarEye: menuBarEye)
+                }
             }
             footer
         }
@@ -34,6 +37,13 @@ struct QuotaPanel: View {
         .frame(width: Metrics.width)
         .background(.regularMaterial, in: panelShape)
         .overlay(panelShape.strokeBorder(.separator))
+    }
+
+    /// 可以显示在菜单栏的行带一个眼睛按钮；点亮的是菜单栏正在显示的额度。
+    private func menuBarEye(for row: QuotaRow) -> MenuBarEye? {
+        guard menuBarCandidates(store.groups).contains(where: { $0.id == row.id }) else { return nil }
+        let shownID = menuBarRow(store.groups, selectedID: menuBarBucket)?.id
+        return MenuBarEye(isOn: row.id == shownID) { menuBarBucket = row.id }
     }
 
     private var panelShape: RoundedRectangle {
@@ -76,6 +86,7 @@ struct QuotaPanel: View {
 
 private struct GroupCard: View {
     let group: QuotaGroup
+    let menuBarEye: (QuotaRow) -> MenuBarEye?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -87,7 +98,7 @@ private struct GroupCard: View {
             }
             .font(.headline)
 
-            ForEach(group.rows) { QuotaRowView(row: $0, tint: tint) }
+            ForEach(group.rows) { QuotaRowView(row: $0, tint: tint, menuBarEye: menuBarEye($0)) }
         }
         .padding(Metrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -106,8 +117,21 @@ private struct GroupCard: View {
 private struct QuotaRowView: View {
     let row: QuotaRow
     let tint: Color
+    let menuBarEye: MenuBarEye?
 
     var body: some View {
+        HStack(spacing: 12) {
+            details
+            // 没有眼睛按钮的行也留出同宽空位，所有卡片的进度条右端才能对齐。
+            if let menuBarEye {
+                menuBarEye
+            } else {
+                Color.clear.frame(width: MenuBarEye.width)
+            }
+        }
+    }
+
+    private var details: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text(row.window).foregroundStyle(.secondary)
@@ -129,9 +153,29 @@ private struct QuotaRowView: View {
     private var remainingText: Text {
         switch row.remaining {
         case .unused: Text("未使用").foregroundStyle(.secondary)
-        case .percent(let percent):
-            Text("剩余 \(Text("\(percent)%").fontWeight(.semibold).foregroundStyle(.primary))").foregroundStyle(.secondary)
+        case .fraction(let fraction):
+            Text("剩余 \(Text(toPercentText(fraction)).fontWeight(.semibold).foregroundStyle(.primary))").foregroundStyle(.secondary)
         case .amount(let amount): Text(amount).fontWeight(.semibold)
         }
+    }
+}
+
+/// 选择菜单栏显示哪一项额度的按钮，仿 Nowdex：点亮为实心眼睛，其他为淡色划线眼睛。
+private struct MenuBarEye: View {
+    static let width: CGFloat = 22
+
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isOn ? "eye.fill" : "eye.slash")
+                .foregroundStyle(isOn ? .primary : .tertiary)
+                .frame(width: Self.width, height: Self.width)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("在菜单栏显示")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

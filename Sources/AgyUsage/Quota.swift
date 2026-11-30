@@ -21,7 +21,7 @@ struct QuotaEntry: Decodable {
 struct QuotaRow: Identifiable, Equatable {
     enum Remaining: Equatable {
         case unused // 当前窗口还没开始计时，按 100% 计
-        case percent(Int)
+        case fraction(Double) // remaining_fraction 原值，0…1
         case amount(String) // 只有 remaining_amount，显示原值
     }
 
@@ -30,11 +30,11 @@ struct QuotaRow: Identifiable, Equatable {
     let remaining: Remaining
     let resetText: String? // 例：6天8小时后重置；未使用时没有
 
-    /// 进度条和菜单栏数字用的百分比；只有 remaining_amount 时没有。
+    /// 进度条和菜单栏数字用的整数百分比；只有 remaining_amount 时没有。
     var percent: Int? {
         switch remaining {
         case .unused: 100
-        case .percent(let percent): percent
+        case .fraction(let fraction): toPercent(fraction)
         case .amount: nil
         }
     }
@@ -96,10 +96,27 @@ func visibleGroups(_ groups: [QuotaGroup], showThirdParty: Bool) -> [QuotaGroup]
     groups.filter { showThirdParty || $0.prefix != GroupPrefix.thirdParty }
 }
 
-/// 菜单栏数字：所有 Gemini 额度里最低的剩余百分比；没有数据时显示 —。
-func menuBarText(_ groups: [QuotaGroup]) -> String {
-    let percents = groups.first { $0.prefix == GroupPrefix.gemini }?.rows.compactMap(\.percent) ?? []
-    return percents.min().map { "\($0)%" } ?? "—"
+/// 菜单栏显示哪一项额度。值存在 UserDefaults，面板用 @AppStorage 读写。
+enum MenuBarBucket {
+    static let defaultsKey = "menuBarBucket"
+    static let defaultID = "gemini-5h"
+}
+
+/// 可以显示在菜单栏的额度：Gemini 分组里有百分比的行。菜单栏图标是 Gemini logo，所以只取 Gemini。
+func menuBarCandidates(_ groups: [QuotaGroup]) -> [QuotaRow] {
+    groups.first { $0.prefix == GroupPrefix.gemini }?.rows.filter { $0.percent != nil } ?? []
+}
+
+/// 菜单栏显示的额度：选中的额度；选中的额度不在数据中时，取剩余最低的 Gemini 额度。
+func menuBarRow(_ groups: [QuotaGroup], selectedID: String) -> QuotaRow? {
+    let candidates = menuBarCandidates(groups)
+    // 候选行都有百分比，`?? 0` 不会生效。
+    return candidates.first { $0.id == selectedID } ?? candidates.min { ($0.percent ?? 0) < ($1.percent ?? 0) }
+}
+
+/// 菜单栏数字：整数百分比；没有数据时显示 —。
+func menuBarText(_ groups: [QuotaGroup], selectedID: String) -> String {
+    menuBarRow(groups, selectedID: selectedID)?.percent.map { "\($0)%" } ?? "—"
 }
 
 private func makeRow(id: String, entry: QuotaEntry, now: Date) -> QuotaRow {
@@ -111,7 +128,7 @@ private func makeRow(id: String, entry: QuotaEntry, now: Date) -> QuotaRow {
     }
 
     let remaining: QuotaRow.Remaining = if let fraction = entry.remainingFraction {
-        .percent(toPercent(fraction))
+        .fraction(fraction)
     } else {
         .amount(entry.remainingAmount?.formatted(.number.grouping(.never)) ?? "—")
     }
@@ -121,6 +138,13 @@ private func makeRow(id: String, entry: QuotaEntry, now: Date) -> QuotaRow {
 // 向下取整前加一个极小的容差，避免浮点误差：0.57 * 100 = 56.99999999999999。
 func toPercent(_ fraction: Double) -> Int {
     Int((fraction * 100 + 1e-9).rounded(.down))
+}
+
+/// 面板用的百分比，向下截断到两位小数，始终显示两位。例：0.9816998 → 98.16%，1 → 100.00%。
+/// 容差同 toPercent：0.57 * 10000 = 5699.999999999999。
+func toPercentText(_ fraction: Double) -> String {
+    let hundredths = (fraction * 10000 + 1e-6).rounded(.down)
+    return String(format: "%.2f%%", hundredths / 100)
 }
 
 private func windowLabel(_ id: String) -> String {

@@ -30,7 +30,23 @@ private func entry(_ fraction: Double, reset: String = future) -> String {
 @Test func percentToleratesFloatError() {
     #expect(toPercent(0.57) == 57)
     #expect(toPercent(0.9742038) == 97)
-    #expect(groups(#""gemini-5h":\#(entry(0.57))"#)[0].rows[0].remaining == .percent(57))
+    #expect(groups(#""gemini-5h":\#(entry(0.57))"#)[0].rows[0].percent == 57)
+}
+
+private let percentTextCases: [(fraction: Double, expected: String)] = [
+    (0.57, "57.00%"), // 0.57 * 10000 = 5699.999999999999
+    (0.9816998, "98.16%"), // 截断，不四舍五入
+    (0.981799, "98.17%"),
+    (0.99, "99.00%"),
+    (1.0, "100.00%"),
+    (0.0001, "0.01%"),
+    (0.00009, "0.00%"),
+    (0, "0.00%"),
+]
+
+@Test(arguments: percentTextCases)
+func percentTextTruncatesToTwoDecimals(fraction: Double, expected: String) {
+    #expect(toPercentText(fraction) == expected)
 }
 
 @Test(arguments: ["1970-01-01T00:00:00Z", "2026-11-29T23:59:00Z"])
@@ -55,7 +71,7 @@ func pastResetMeansUnused(reset: String) {
     let row = result[0].rows.first { $0.id == "gemini-credits" }!
     #expect(row.remaining == .amount("42"))
     #expect(row.percent == nil)
-    #expect(menuBarText(result) == "80%")
+    #expect(menuBarText(result, selectedID: "gemini-credits") == "80%")
 }
 
 private let countdownCases: [(seconds: Int, expected: String)] = [
@@ -78,14 +94,44 @@ func countdown(seconds: Int, expected: String) {
     #expect(visibleGroups(result, showThirdParty: true).map(\.prefix) == ["gemini", "3p", "zz"])
 }
 
-@Test func menuBarShowsLowestGeminiPercent() {
+private let menuBarData = """
+    "gemini-5h":\(entry(0.98)),"gemini-weekly":\(entry(0.9742038)),"3p-5h":\(entry(0.1))
+    """
+
+@Test func menuBarShowsSelectedBucket() {
+    let result = groups(menuBarData)
+    #expect(menuBarText(result, selectedID: "gemini-5h") == "98%")
+    #expect(menuBarText(result, selectedID: "gemini-weekly") == "97%")
+    #expect(menuBarRow(result, selectedID: "gemini-weekly")?.id == "gemini-weekly")
+}
+
+@Test func menuBarShowsUnusedSelectedBucketAsFull() {
     let result = groups("""
-        "gemini-5h":\(entry(0.98)),"gemini-weekly":\(entry(0.9742038)),"3p-5h":\(entry(0.1))
+        "gemini-5h":\(entry(0.3, reset: "1970-01-01T00:00:00Z")),"gemini-weekly":\(entry(0.5))
         """)
-    #expect(menuBarText(result) == "97%")
-    #expect(menuBarText(groups(#""gemini-5h":\#(entry(0.3, reset: "1970-01-01T00:00:00Z"))"#)) == "100%")
-    #expect(menuBarText([]) == "—")
+    #expect(menuBarText(result, selectedID: "gemini-5h") == "100%")
+}
+
+// 选中的额度不在数据中（含 Claude / GPT 额度，它们不能显示在菜单栏）时，取 Gemini 最低值。
+@Test(arguments: ["gemini-daily", "3p-5h"])
+func menuBarFallsBackToLowestGemini(selectedID: String) {
+    let result = groups(menuBarData)
+    #expect(menuBarText(result, selectedID: selectedID) == "97%")
+    #expect(menuBarRow(result, selectedID: selectedID)?.id == "gemini-weekly")
+}
+
+@Test func menuBarWithoutDataShowsDash() {
+    #expect(menuBarText([], selectedID: MenuBarBucket.defaultID) == "—")
+    #expect(menuBarText(groups(#""3p-5h":\#(entry(0.5))"#), selectedID: "3p-5h") == "—")
+    #expect(menuBarRow([], selectedID: MenuBarBucket.defaultID) == nil)
     #expect(parseQuotaFile(Data("not json".utf8)) == nil)
+}
+
+@Test func onlyGeminiPercentRowsCanShowInMenuBar() {
+    let result = groups("""
+        "gemini-5h":\(entry(0.5)),"gemini-credits":{"remaining_amount":42,"reset_time":"\(future)"},"3p-5h":\(entry(0.5))
+        """)
+    #expect(menuBarCandidates(result).map(\.id) == ["gemini-5h"])
 }
 
 @Test func fileIgnoresUnknownFields() {
