@@ -41,7 +41,7 @@ struct DockCompanionBar: Equatable {
 
 /// Dock 图标显示的额度。主额度与菜单栏相同，即面板中眼睛按钮点亮的那一项。
 struct DockIconModel: Equatable {
-    let windowTag: String // 例：5H、1W
+    let windowTag: String // 例：5 Hour、Week
     let percent: Int
     let companions: [DockCompanionBar] // 最多 2 条：先 Gemini，后 Claude / GPT
 
@@ -71,10 +71,12 @@ func makeDockIconModel(groups: [QuotaGroup], selectedID: String, showThirdParty:
     return DockIconModel(windowTag: dockWindowTag(primary.id), percent: percent, companions: companions)
 }
 
-/// 例：gemini-5h → 5H，gemini-weekly → 1W，gemini-daily → DAILY（最多 5 个字符）。
+/// 例：gemini-5h → 5 Hour，gemini-weekly → Week，gemini-pro → PRO（未知窗口取名称前 5 个字符，大写）。
 func dockWindowTag(_ id: String) -> String {
-    if id.hasSuffix("-5h") { return "5H" }
-    if id.hasSuffix("-weekly") { return "1W" }
+    if id.hasSuffix("-5h") { return "5 Hour" }
+    if id.hasSuffix("-daily") { return "Day" }
+    if id.hasSuffix("-weekly") { return "Week" }
+    if id.hasSuffix("-monthly") { return "Month" }
     let window = id.split(separator: "-", maxSplits: 1).last ?? Substring(id)
     return String(window.prefix(5)).uppercased()
 }

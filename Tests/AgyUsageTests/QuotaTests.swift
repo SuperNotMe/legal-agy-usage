@@ -297,12 +297,12 @@ private let dockData = """
 
 @Test func dockShowsSelectedBucketWithOtherGeminiWindow() {
     let model = makeDockIconModel(groups: groups(dockData), selectedID: "gemini-5h", showThirdParty: false)
-    #expect(model == DockIconModel(windowTag: "5H", percent: 98, companions: [DockCompanionBar(source: .gemini, percent: 97)]))
+    #expect(model == DockIconModel(windowTag: "5 Hour", percent: 98, companions: [DockCompanionBar(source: .gemini, percent: 97)]))
 }
 
 @Test func dockFollowsSelectedWeeklyBucket() {
     let model = makeDockIconModel(groups: groups(dockData), selectedID: "gemini-weekly", showThirdParty: false)
-    #expect(model == DockIconModel(windowTag: "1W", percent: 97, companions: [DockCompanionBar(source: .gemini, percent: 98)]))
+    #expect(model == DockIconModel(windowTag: "Week", percent: 97, companions: [DockCompanionBar(source: .gemini, percent: 98)]))
 }
 
 @Test func dockAddsLowestThirdPartyWhenEnabled() {
@@ -326,7 +326,7 @@ private let dockData = """
         "gemini-5h":\(entry(0.3, reset: "1970-01-01T00:00:00Z")),"gemini-credits":{"remaining_amount":42,"reset_time":"\(future)"}
         """)
     let model = makeDockIconModel(groups: result, selectedID: "gemini-5h", showThirdParty: false)
-    #expect(model == DockIconModel(windowTag: "5H", percent: 100, companions: []))
+    #expect(model == DockIconModel(windowTag: "5 Hour", percent: 100, companions: []))
 }
 
 private let toneCases: [(percent: Int, tone: DockTone)] = [
@@ -336,11 +336,11 @@ private let toneCases: [(percent: Int, tone: DockTone)] = [
 @Test(arguments: toneCases)
 func dockToneByPercent(percent: Int, tone: DockTone) {
     #expect(DockTone(percent: percent) == tone)
-    #expect(DockIconModel(windowTag: "5H", percent: percent, companions: []).tone == tone)
+    #expect(DockIconModel(windowTag: "5 Hour", percent: percent, companions: []).tone == tone)
 }
 
-@Test(arguments: [("gemini-5h", "5H"), ("gemini-weekly", "1W"), ("gemini-daily", "DAILY"), ("gemini-monthly", "MONTH")])
-func dockWindowTagIsShortUppercase(id: String, tag: String) {
+@Test(arguments: [("gemini-5h", "5 Hour"), ("gemini-weekly", "Week"), ("gemini-daily", "Day"), ("gemini-monthly", "Month"), ("gemini-pro", "PRO")])
+func dockWindowTagIsShortLabel(id: String, tag: String) {
     #expect(dockWindowTag(id) == tag)
 }
 
