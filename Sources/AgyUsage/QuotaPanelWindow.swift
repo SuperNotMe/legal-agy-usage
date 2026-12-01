@@ -93,7 +93,7 @@ final class QuotaPanelWindow: NSPanel {
 
     private func present(clickThroughFrame: NSRect?) {
         self.clickThroughFrame = clickThroughFrame
-        setFrame(NSRect(origin: frame.origin, size: currentPanelSize()), display: false)
+        setFrame(NSRect(origin: frame.origin, size: currentPanelSize()), display: true)
         makeKeyAndOrderFront(nil)
         // 点击本应用以外的任何地方都关闭面板。
         outsideClickMonitor = outsideClickMonitor ?? NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
