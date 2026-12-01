@@ -7,11 +7,16 @@ enum SettingsKey {
     static let showThirdParty = "showThirdParty"
 }
 
-/// 钩子脚本 refresh-quota.sh 用 `defaults read` 读取这个值，决定两次查询的最小间隔。应用本身不用它。
+/// 应用每隔这么多分钟运行一次 `agy -p "/usage"` 拉取额度。
 enum RefreshInterval {
     static let defaultsKey = "refreshIntervalMinutes"
     static let defaultMinutes = 5
     static let choices = [5, 15, 30, 60]
+
+    /// 设置值不在可选项中时（例：用 `defaults write` 写入 1），按默认值计，避免过于频繁地运行 agy。
+    static func seconds(minutes: Int) -> TimeInterval {
+        TimeInterval((choices.contains(minutes) ? minutes : defaultMinutes) * 60)
+    }
 }
 
 // UserDefaults 不参与 Observation，所以用 KVO 监听设置；用 `defaults write` 从外部修改也会收到。
@@ -21,4 +26,5 @@ extension UserDefaults {
     @objc dynamic var showInMenuBar: Bool { bool(forKey: SettingsKey.showInMenuBar) }
     @objc dynamic var showInDock: Bool { bool(forKey: SettingsKey.showInDock) }
     @objc dynamic var showThirdParty: Bool { bool(forKey: SettingsKey.showThirdParty) }
+    @objc dynamic var refreshIntervalMinutes: Int { integer(forKey: RefreshInterval.defaultsKey) }
 }

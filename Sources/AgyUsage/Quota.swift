@@ -1,13 +1,13 @@
 import Foundation
 
-// 额度文件的模型，以及把它变成界面显示值的纯函数。
-// 文件由 agy 的 statusLine（scripts/statusline.sh）和钩子（scripts/refresh-quota.sh）写入；应用只读它。
+// 额度的数据模型，`agy -p "/usage"` 输出的解析，以及把额度变成界面显示值的纯函数。
+// 应用把最近一次拉取的结果存成额度文件（见 QuotaStore），下次启动时先用它显示。
 
-/// 文件里的一项额度。`remaining_fraction` 和 `remaining_amount` 二选一。
-struct QuotaEntry: Decodable {
+/// 一项额度。`remaining_fraction` 和 `remaining_amount` 二选一；没有 `reset_time` 时按未使用计。
+struct QuotaEntry: Codable {
     var remainingFraction: Double?
     var remainingAmount: Double?
-    var resetTime: String
+    var resetTime: String?
     var disabled: Bool?
 
     enum CodingKeys: String, CodingKey {
@@ -60,7 +60,7 @@ private let knownGroups = [
 ]
 
 /// 额度文件。只解析用到的字段，其他字段（例：`source`、`plan_tier`）忽略。
-struct QuotaFile: Decodable {
+struct QuotaFile: Codable {
     var updatedAt: String?
     var quota: [String: QuotaEntry]
 
@@ -73,6 +73,55 @@ struct QuotaFile: Decodable {
 /// 内容无法解析时返回 nil。
 func parseQuotaFile(_ data: Data) -> QuotaFile? {
     try? JSONDecoder().decode(QuotaFile.self, from: data)
+}
+
+/// 生成额度文件的内容；`updatedAt` 精确到秒。
+func encodeQuotaFile(quota: [String: QuotaEntry], updatedAt: Date) -> Data? {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys // 文件内容稳定，便于人读。
+    return try? encoder.encode(QuotaFile(updatedAt: updatedAt.formatted(.iso8601), quota: quota))
+}
+
+/// 解析 `agy -p "/usage" --output-format json` 的输出，返回以 bucket ID 为键的额度。
+/// `status` 不是 SUCCESS、缺少 `command.data.groups` 或内容无法解析时返回 nil。
+func parseUsageOutput(_ data: Data) -> [String: QuotaEntry]? {
+    guard let output = try? JSONDecoder().decode(UsageOutput.self, from: data),
+          output.status == "SUCCESS",
+          let groups = output.command?.data?.groups
+    else { return nil }
+    let buckets = groups.flatMap(\.buckets)
+    return Dictionary(buckets.map { ($0.id, $0.entry) }, uniquingKeysWith: { _, last in last })
+}
+
+/// `agy -p "/usage"` 的 JSON 输出。只解析用到的字段，分组名等其他字段忽略。
+private struct UsageOutput: Decodable {
+    var status: String
+    var command: Command?
+
+    struct Command: Decodable {
+        var data: Payload?
+    }
+
+    struct Payload: Decodable {
+        var groups: [Group]?
+    }
+
+    struct Group: Decodable {
+        var buckets: [Bucket]
+    }
+
+    /// bucket 的字段与 QuotaEntry 相同，另有 `id`。
+    struct Bucket: Decodable {
+        enum CodingKeys: String, CodingKey { case id }
+
+        var id: String
+        var entry: QuotaEntry
+
+        init(from decoder: Decoder) throws {
+            id = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .id)
+            entry = try QuotaEntry(from: decoder)
+        }
+    }
 }
 
 func buildGroups(_ quota: [String: QuotaEntry], now: Date) -> [QuotaGroup] {
@@ -122,8 +171,8 @@ func menuBarText(_ groups: [QuotaGroup], selectedID: String) -> String {
 private func makeRow(id: String, entry: QuotaEntry, now: Date) -> QuotaRow {
     let window = windowLabel(id)
 
-    // reset_time 为 1970-01-01 或已过期，都表示额度已重置、当前窗口尚未使用。
-    guard let resetAt = try? Date(entry.resetTime, strategy: .iso8601), resetAt > now else {
+    // reset_time 为 1970-01-01、已过期或缺失，都表示额度已重置、当前窗口尚未使用。
+    guard let resetAt = entry.resetTime.flatMap({ try? Date($0, strategy: .iso8601) }), resetAt > now else {
         return QuotaRow(id: id, window: window, remaining: .unused, resetText: nil)
     }
 

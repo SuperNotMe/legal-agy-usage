@@ -23,7 +23,7 @@ struct QuotaPanel: View {
     var body: some View {
         VStack(spacing: Metrics.padding) {
             if store.groups.isEmpty {
-                Text("运行一次 agy 后显示额度")
+                Text(emptyMessage)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
@@ -51,10 +51,30 @@ struct QuotaPanel: View {
         RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous)
     }
 
+    private var emptyMessage: String {
+        if store.isRefreshing {
+            "正在获取额度…"
+        } else if let error = store.errorMessage {
+            error
+        } else {
+            "暂无额度数据"
+        }
+    }
+
+    /// 底栏左侧的状态。没有数据时，主体已经显示状态，底栏不重复。
+    private var status: String? {
+        guard !store.groups.isEmpty else { return nil }
+        if store.isRefreshing { return "正在刷新…" }
+        if let error = store.errorMessage {
+            return [error, store.updatedAgo].compactMap { $0 }.joined(separator: " · ")
+        }
+        return store.updatedAgo
+    }
+
     private var footer: some View {
         HStack {
-            if let updatedAgo = store.updatedAgo {
-                Text(updatedAgo)
+            if let status {
+                Text(status)
             }
             Spacer()
             settingsMenu
@@ -68,6 +88,10 @@ struct QuotaPanel: View {
     // macOS 27 默认隐藏菜单项图标，所以菜单项只用文字。
     private var settingsMenu: some View {
         Menu {
+            Button("立即刷新") { store.refresh() }
+                .keyboardShortcut("r")
+                .disabled(store.isRefreshing)
+            Divider()
             // 两处只剩一处显示时，禁用它的开关，避免应用无处可见。
             Toggle("在菜单栏显示", isOn: $showInMenuBar).disabled(!showInDock)
             Toggle("在 Dock 显示", isOn: $showInDock).disabled(!showInMenuBar)

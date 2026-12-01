@@ -127,6 +127,12 @@ func menuBarFallsBackToLowestGemini(selectedID: String) {
     #expect(parseQuotaFile(Data("not json".utf8)) == nil)
 }
 
+@Test func missingResetTimeMeansUnused() {
+    let row = groups(#""gemini-5h":{"remaining_fraction":0.2}"#)[0].rows[0]
+    #expect(row.remaining == .unused)
+    #expect(row.resetText == nil)
+}
+
 @Test func onlyGeminiPercentRowsCanShowInMenuBar() {
     let result = groups("""
         "gemini-5h":\(entry(0.5)),"gemini-credits":{"remaining_amount":42,"reset_time":"\(future)"},"3p-5h":\(entry(0.5))
@@ -159,6 +165,119 @@ private let updatedAgoCases: [(seconds: Int, expected: String)] = [
 @Test(arguments: updatedAgoCases)
 func updatedAgo(seconds: Int, expected: String) {
     #expect(updatedAgoText(from: now.addingTimeInterval(TimeInterval(-seconds)), now: now) == expected)
+}
+
+// MARK: - agy 输出
+
+private func usageOutput(status: String = "SUCCESS", groups: String) -> Data {
+    Data(#"{"status":"\#(status)","command":{"name":"usage","data":{"groups":[\#(groups)]}}}"#.utf8)
+}
+
+private let standardUsageGroups = """
+    {"name":"Gemini Models","buckets":[
+      {"id":"gemini-weekly","name":"Weekly","window":"7d","remaining_fraction":0.8231,"reset_time":"2026-12-06T10:09:04Z"},
+      {"id":"gemini-5h","remaining_fraction":0.5310498476028442,"reset_time":"2026-12-01T06:21:08Z"}]},
+    {"name":"Claude and GPT models","buckets":[
+      {"id":"3p-weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},
+      {"id":"3p-5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]}
+    """
+
+@Test func usageOutputCollectsBucketsFromAllGroups() {
+    let quota = parseUsageOutput(usageOutput(groups: standardUsageGroups))
+    #expect(quota?.keys.sorted() == ["3p-5h", "3p-weekly", "gemini-5h", "gemini-weekly"])
+    #expect(quota?["gemini-weekly"]?.remainingFraction == 0.8231)
+    #expect(quota?["gemini-weekly"]?.resetTime == "2026-12-06T10:09:04Z")
+}
+
+@Test func usageOutputKeepsAmountAndDisabledBuckets() {
+    let quota = parseUsageOutput(usageOutput(groups: """
+        {"name":"Other","buckets":[
+          {"id":"gemini-credits","remaining_amount":42,"reset_time":"\(future)"},
+          {"id":"gemini-off","remaining_fraction":0.1,"reset_time":"\(future)","disabled":true},
+          {"id":"gemini-open"}]}
+        """))
+    #expect(quota?["gemini-credits"]?.remainingAmount == 42)
+    #expect(quota?["gemini-credits"]?.remainingFraction == nil)
+    #expect(quota?["gemini-off"]?.disabled == true)
+    #expect(quota?["gemini-open"]?.resetTime == nil)
+    // 带 disabled 的桶保留在数据里，由 buildGroups 隐藏。
+    #expect(buildGroups(quota!, now: now)[0].rows.map(\.id) == ["gemini-credits", "gemini-open"])
+}
+
+@Test func usageOutputWithoutBucketsIsEmpty() {
+    #expect(parseUsageOutput(usageOutput(groups: ""))?.isEmpty == true)
+}
+
+private let invalidUsageOutputs: [String] = [
+    #"{"status":"ERROR","command":{"data":{"groups":[]}}}"#,
+    #"{"status":"SUCCESS"}"#,
+    #"{"status":"SUCCESS","command":{"name":"usage"}}"#,
+    #"{"status":"SUCCESS","command":{"data":{"description":"x"}}}"#,
+    #"{"command":{"data":{"groups":[]}}}"#,
+    #"{"status":"SUCCESS","command":{"data":{"groups":[{"buckets":[{"remaining_fraction":1}]}]}}}"#,
+    "not json",
+    "",
+]
+
+@Test(arguments: invalidUsageOutputs)
+func usageOutputRejectsInvalidInput(json: String) {
+    #expect(parseUsageOutput(Data(json.utf8)) == nil)
+}
+
+@Test func usageOutputWithNonSuccessStatusIsRejected() {
+    #expect(parseUsageOutput(usageOutput(status: "FAILURE", groups: standardUsageGroups)) == nil)
+}
+
+@Test func quotaFileRoundTrips() throws {
+    let quota = try #require(parseUsageOutput(usageOutput(groups: standardUsageGroups)))
+    let data = try #require(encodeQuotaFile(quota: quota, updatedAt: now))
+    let file = try #require(parseQuotaFile(data))
+    #expect(file.updatedAt == "2026-11-30T00:00:00Z")
+    #expect(file.quota.keys.sorted() == quota.keys.sorted())
+    #expect(file.quota["gemini-5h"]?.remainingFraction == quota["gemini-5h"]?.remainingFraction)
+    #expect(file.quota["3p-5h"]?.resetTime == "1970-01-01T00:00:00Z")
+}
+
+@Test func quotaFileOmitsAbsentFields() throws {
+    let entry = QuotaEntry(remainingAmount: 42, resetTime: future)
+    let data = try #require(encodeQuotaFile(quota: ["gemini-credits": entry], updatedAt: now))
+    #expect(String(decoding: data, as: UTF8.self) == #"{"quota":{"gemini-credits":{"remaining_amount":42,"reset_time":"2026-12-01T00:00:00Z"}},"updated_at":"2026-11-30T00:00:00Z"}"#)
+}
+
+// MARK: - 查找 agy
+
+private let home = URL(filePath: "/Users/test")
+
+private func findAgy(existing: [String], path: String = "/usr/bin:/custom/bin") -> String? {
+    AgyCLI.findBinary(home: home, path: path, isExecutable: existing.contains)?.path
+}
+
+@Test func agyPrefersHomebrew() {
+    let all = ["/custom/bin/agy", "/Users/test/.local/bin/agy", "/usr/local/bin/agy", "/opt/homebrew/bin/agy"]
+    #expect(findAgy(existing: all) == "/opt/homebrew/bin/agy")
+}
+
+@Test func agyFallsBackThroughCandidates() {
+    #expect(findAgy(existing: ["/custom/bin/agy", "/Users/test/.local/bin/agy", "/usr/local/bin/agy"]) == "/usr/local/bin/agy")
+    #expect(findAgy(existing: ["/custom/bin/agy", "/Users/test/.local/bin/agy"]) == "/Users/test/.local/bin/agy")
+    #expect(findAgy(existing: ["/custom/bin/agy"]) == "/custom/bin/agy")
+}
+
+@Test func agyMissingReturnsNil() {
+    #expect(findAgy(existing: []) == nil)
+    #expect(findAgy(existing: [], path: "") == nil)
+}
+
+@Test func agyErrorMessagesAreShort() {
+    #expect(AgyCLIError.binaryNotFound.message == "未找到 agy 命令")
+    #expect(AgyCLIError.failed.message == "无法获取额度")
+}
+
+// MARK: - 刷新间隔
+
+@Test(arguments: [(5, 300.0), (15, 900.0), (60, 3600.0), (0, 300.0), (1, 300.0), (-5, 300.0)])
+func refreshIntervalFallsBackToDefault(minutes: Int, seconds: Double) {
+    #expect(RefreshInterval.seconds(minutes: minutes) == seconds)
 }
 
 // MARK: - 显示位置

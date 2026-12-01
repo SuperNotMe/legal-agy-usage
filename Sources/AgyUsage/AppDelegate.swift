@@ -38,6 +38,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if presence.dock { dockTile.attach() }
     }
 
+    // 退出时终止还在运行的 agy。
+    func applicationWillTerminate(_ notification: Notification) {
+        store.stop()
+    }
+
     // 关闭面板不退出应用。
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
@@ -59,6 +64,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.autoenablesItems = false // 否则菜单按 target/action 自动启用所有项，下面的 isEnabled 不生效。
         menu.addItem(menuItem(panel.isVisible ? "隐藏额度面板" : "打开额度面板", action: #selector(togglePanelFromDockMenu)))
+        // 正在刷新时置灰：没有 action 的菜单项，系统才会显示为禁用。
+        let refreshItem = menuItem("立即刷新", action: store.isRefreshing ? nil : #selector(refreshQuota))
+        refreshItem.isEnabled = !store.isRefreshing
+        menu.addItem(refreshItem)
         menu.addItem(.separator())
 
         // 两处只剩一处显示时，禁用它的开关，避免应用无处可见。
@@ -98,6 +107,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             panel.showFromDock()
         }
+    }
+
+    @objc private func refreshQuota() {
+        store.refresh()
     }
 
     // 只修改设置；KVO 回调负责应用到界面。
