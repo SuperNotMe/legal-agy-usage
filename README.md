@@ -1,6 +1,6 @@
 # Agy Usage
 
-在 macOS 菜单栏显示 Antigravity CLI（`agy`）的剩余额度。应用只读本地文件 `~/Library/Application Support/agy-usage/quota.json`，不启动 `agy`，不访问网络。文件由 agy 的钩子和 statusLine 写入。
+在 macOS 菜单栏和 Dock 显示 Antigravity CLI（`agy`）的剩余额度。Dock 图标实时显示主要额度；显示位置可在面板菜单或 Dock 图标的右键菜单中切换，至少保留一处。应用只读本地文件 `~/Library/Application Support/agy-usage/quota.json`，不启动 `agy`，不访问网络。文件由 agy 的钩子和 statusLine 写入。
 
 ## 1. 安装脚本和钩子
 

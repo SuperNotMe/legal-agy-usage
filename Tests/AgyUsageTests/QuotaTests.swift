@@ -160,3 +160,74 @@ private let updatedAgoCases: [(seconds: Int, expected: String)] = [
 func updatedAgo(seconds: Int, expected: String) {
     #expect(updatedAgoText(from: now.addingTimeInterval(TimeInterval(-seconds)), now: now) == expected)
 }
+
+// MARK: - 显示位置
+
+@Test func presenceKeepsAtLeastOnePlace() {
+    #expect(DisplayPresence.normalized(menuBar: true, dock: true) == DisplayPresence(menuBar: true, dock: true))
+    #expect(DisplayPresence.normalized(menuBar: true, dock: false) == DisplayPresence(menuBar: true, dock: false))
+    #expect(DisplayPresence.normalized(menuBar: false, dock: true) == DisplayPresence(menuBar: false, dock: true))
+    #expect(DisplayPresence.normalized(menuBar: false, dock: false) == DisplayPresence(menuBar: true, dock: false))
+}
+
+// MARK: - Dock 图标
+
+private let dockData = """
+    "gemini-5h":\(entry(0.98)),"gemini-weekly":\(entry(0.9742038)),"3p-5h":\(entry(0.64)),"3p-weekly":\(entry(0.3))
+    """
+
+@Test func dockShowsSelectedBucketWithOtherGeminiWindow() {
+    let model = makeDockIconModel(groups: groups(dockData), selectedID: "gemini-5h", showThirdParty: false)
+    #expect(model == DockIconModel(windowTag: "5H", percent: 98, companions: [DockCompanionBar(source: .gemini, percent: 97)]))
+}
+
+@Test func dockFollowsSelectedWeeklyBucket() {
+    let model = makeDockIconModel(groups: groups(dockData), selectedID: "gemini-weekly", showThirdParty: false)
+    #expect(model == DockIconModel(windowTag: "1W", percent: 97, companions: [DockCompanionBar(source: .gemini, percent: 98)]))
+}
+
+@Test func dockAddsLowestThirdPartyWhenEnabled() {
+    let model = makeDockIconModel(groups: groups(dockData), selectedID: "gemini-5h", showThirdParty: true)
+    #expect(model?.companions == [DockCompanionBar(source: .gemini, percent: 97), DockCompanionBar(source: .thirdParty, percent: 30)])
+}
+
+@Test func dockWithoutOtherGeminiWindowShowsOnlyThirdParty() {
+    let model = makeDockIconModel(groups: groups(#""gemini-5h":\#(entry(0.5)),"3p-5h":\#(entry(0.4))"#), selectedID: "gemini-5h", showThirdParty: true)
+    #expect(model?.companions == [DockCompanionBar(source: .thirdParty, percent: 40)])
+}
+
+@Test func dockWithoutGeminiPercentIsEmpty() {
+    #expect(makeDockIconModel(groups: [], selectedID: MenuBarBucket.defaultID, showThirdParty: true) == nil)
+    let amountOnly = groups(#""gemini-credits":{"remaining_amount":42,"reset_time":"\#(future)"},"3p-5h":\#(entry(0.5))"#)
+    #expect(makeDockIconModel(groups: amountOnly, selectedID: "gemini-credits", showThirdParty: true) == nil)
+}
+
+@Test func dockShowsUnusedBucketAsFullAndSkipsAmountRows() {
+    let result = groups("""
+        "gemini-5h":\(entry(0.3, reset: "1970-01-01T00:00:00Z")),"gemini-credits":{"remaining_amount":42,"reset_time":"\(future)"}
+        """)
+    let model = makeDockIconModel(groups: result, selectedID: "gemini-5h", showThirdParty: false)
+    #expect(model == DockIconModel(windowTag: "5H", percent: 100, companions: []))
+}
+
+private let toneCases: [(percent: Int, tone: DockTone)] = [
+    (0, .critical), (10, .critical), (11, .warning), (20, .warning), (21, .healthy), (100, .healthy),
+]
+
+@Test(arguments: toneCases)
+func dockToneByPercent(percent: Int, tone: DockTone) {
+    #expect(DockTone(percent: percent) == tone)
+    #expect(DockIconModel(windowTag: "5H", percent: percent, companions: []).tone == tone)
+}
+
+@Test(arguments: [("gemini-5h", "5H"), ("gemini-weekly", "1W"), ("gemini-daily", "DAILY"), ("gemini-monthly", "MONTH")])
+func dockWindowTagIsShortUppercase(id: String, tag: String) {
+    #expect(dockWindowTag(id) == tag)
+}
+
+private let litCases: [(percent: Int, lit: Int)] = [(0, 0), (1, 1), (3, 1), (50, 7), (96, 13), (97, 14), (100, 14)]
+
+@Test(arguments: litCases)
+func dockSegmentsLightAtLeastOneAboveZero(percent: Int, lit: Int) {
+    #expect(litSegmentCount(percent: percent, of: 14) == lit)
+}

@@ -10,13 +10,14 @@ private enum Metrics {
     static let cardPadding: CGFloat = 14
 }
 
-/// 点击菜单栏按钮后弹出的面板。
+/// 点击菜单栏按钮或 Dock 图标后弹出的面板。
 struct QuotaPanel: View {
     let store: QuotaStore
 
-    @AppStorage("showThirdParty") private var showThirdParty = false
-    // 应用本身不用这个值；钩子脚本 refresh-quota.sh 用 `defaults read` 读取它，决定两次查询的最小间隔。
-    @AppStorage("refreshIntervalMinutes") private var refreshIntervalMinutes = 5
+    @AppStorage(SettingsKey.showInMenuBar) private var showInMenuBar = true
+    @AppStorage(SettingsKey.showInDock) private var showInDock = true
+    @AppStorage(SettingsKey.showThirdParty) private var showThirdParty = false
+    @AppStorage(RefreshInterval.defaultsKey) private var refreshIntervalMinutes = RefreshInterval.defaultMinutes
     @AppStorage(MenuBarBucket.defaultsKey) private var menuBarBucket = MenuBarBucket.defaultID
 
     var body: some View {
@@ -39,7 +40,7 @@ struct QuotaPanel: View {
         .overlay(panelShape.strokeBorder(.separator))
     }
 
-    /// 可以显示在菜单栏的行带一个眼睛按钮；点亮的是菜单栏正在显示的额度。
+    /// 可以显示在菜单栏和 Dock 的行带一个眼睛按钮；点亮的是正在显示的额度。
     private func menuBarEye(for row: QuotaRow) -> MenuBarEye? {
         guard menuBarCandidates(store.groups).contains(where: { $0.id == row.id }) else { return nil }
         let shownID = menuBarRow(store.groups, selectedID: menuBarBucket)?.id
@@ -67,9 +68,13 @@ struct QuotaPanel: View {
     // macOS 27 默认隐藏菜单项图标，所以菜单项只用文字。
     private var settingsMenu: some View {
         Menu {
+            // 两处只剩一处显示时，禁用它的开关，避免应用无处可见。
+            Toggle("在菜单栏显示", isOn: $showInMenuBar).disabled(!showInDock)
+            Toggle("在 Dock 显示", isOn: $showInDock).disabled(!showInMenuBar)
+            Divider()
             Toggle("显示 Claude / GPT", isOn: $showThirdParty)
             Picker("刷新间隔", selection: $refreshIntervalMinutes) {
-                ForEach([5, 15, 30, 60], id: \.self) { Text("\($0) 分钟").tag($0) }
+                ForEach(RefreshInterval.choices, id: \.self) { Text("\($0) 分钟").tag($0) }
             }
             .pickerStyle(.menu)
             Divider()
@@ -160,7 +165,7 @@ private struct QuotaRowView: View {
     }
 }
 
-/// 选择菜单栏显示哪一项额度的按钮，仿 Nowdex：点亮为实心眼睛，其他为淡色划线眼睛。
+/// 选择菜单栏和 Dock 显示哪一项额度的按钮：点亮为实心眼睛，其他为淡色划线眼睛。
 private struct MenuBarEye: View {
     static let width: CGFloat = 22
 
@@ -175,7 +180,7 @@ private struct MenuBarEye: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("在菜单栏显示")
+        .accessibilityLabel("设为主要显示项")
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
