@@ -8,6 +8,39 @@ private enum Metrics {
     static let padding: CGFloat = 12 // 卡片到外框的距离
     static let cardCornerRadius = cornerRadius - padding
     static let cardPadding: CGFloat = 14
+    static let footerHeight: CGFloat = 28
+    /// 卡片区的最小高度：没有卡片时，下拉栏仍然有足够的空间向上展开。
+    static let cardsMinHeight: CGFloat = 200
+    static let dropdownWidth: CGFloat = 250
+    static let dropdownGap: CGFloat = 6 // 下拉栏到底栏的距离
+    static let dropdownCornerRadius: CGFloat = 18
+    static let dropdownRowHeight: CGFloat = 30
+}
+
+/// 面板和下拉栏的动画。
+private enum Motion {
+    /// 果冻式：弹簧欠阻尼，放大时略微过冲再回弹。
+    static let panelOpen = Animation.spring(response: 0.46, dampingFraction: 0.52)
+    static let panelClose = Animation.easeIn(duration: PanelPresentation.closeDuration)
+    static let panelFade = Animation.easeOut(duration: 0.14)
+    static let dropdown = Animation.spring(response: 0.34, dampingFraction: 0.74)
+    static let hiddenPanelScale: CGFloat = 0.86
+    static let hiddenDropdownScale: CGFloat = 0.8
+}
+
+/// 面板的弹出状态。窗口修改它，视图据此播放果冻式弹出和收起动画。
+@MainActor @Observable
+final class PanelPresentation {
+    /// 收起动画的时长。窗口等动画播完才真正关闭。
+    nonisolated static let closeDuration: TimeInterval = 0.16
+
+    var isShown = false {
+        // 面板收起时，下拉栏跟着收起。
+        didSet { if !isShown { isMenuOpen = false } }
+    }
+    var isMenuOpen = false
+    /// 缩放的锚点：贴着窗口固定不动的那一边。
+    var anchor = UnitPoint.top
 }
 
 /// 面板的固定浅色调：银灰玻璃外框、更亮的卡片、黑色强调色。面板不跟随深色模式。
@@ -42,37 +75,89 @@ private enum Palette {
 
 /// 点击菜单栏按钮或 Dock 图标后弹出的面板。
 struct QuotaPanel: View {
-    let store: QuotaStore
+    /// 窗口比面板四周各多出的透明边距，给弹出时的回弹放大留空间。
+    static let bleed: CGFloat = 14
 
-    @AppStorage(SettingsKey.showInMenuBar) private var showInMenuBar = true
-    @AppStorage(SettingsKey.showInDock) private var showInDock = true
+    let store: QuotaStore
+    let presentation: PanelPresentation
+
     @AppStorage(SettingsKey.showThirdParty) private var showThirdParty = false
-    @AppStorage(RefreshInterval.defaultsKey) private var refreshIntervalMinutes = RefreshInterval.defaultMinutes
     @AppStorage(MenuBarBucket.defaultsKey) private var menuBarBucket = MenuBarBucket.defaultID
 
     var body: some View {
-        VStack(spacing: 0) {
-            settingsMenu
-            if let status {
-                StatusCapsule(text: status).padding(.top, 4)
-            }
-            VStack(spacing: Metrics.padding) {
-                if store.groups.isEmpty {
-                    Text(emptyMessage)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                } else {
-                    ForEach(visibleGroups(store.groups, showThirdParty: showThirdParty)) {
-                        GroupCard(group: $0, menuBarEye: menuBarEye)
-                    }
-                }
-            }
-            .padding(.top, 14)
+        VStack(spacing: Metrics.padding) {
+            cards
+            footer
         }
         .padding(Metrics.padding)
         .frame(width: Metrics.width)
+        .overlay { dropdownLayer }
         .modifier(GlassPanelBackground(shape: panelShape))
+        .scaleEffect(presentation.isShown ? 1 : Motion.hiddenPanelScale, anchor: presentation.anchor)
+        .animation(presentation.isShown ? Motion.panelOpen : Motion.panelClose, value: presentation.isShown)
+        .opacity(presentation.isShown ? 1 : 0)
+        .animation(Motion.panelFade, value: presentation.isShown)
+        .padding(Self.bleed)
+    }
+
+    private var isMenuOpen: Bool {
+        get { presentation.isMenuOpen }
+        nonmutating set { presentation.isMenuOpen = newValue }
+    }
+
+    private var cards: some View {
+        VStack(spacing: Metrics.padding) {
+            if store.groups.isEmpty {
+                Text(emptyMessage)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ForEach(visibleGroups(store.groups, showThirdParty: showThirdParty)) {
+                    GroupCard(group: $0, menuBarEye: menuBarEye)
+                }
+            }
+        }
+        .frame(minHeight: Metrics.cardsMinHeight)
+    }
+
+    /// 底栏：更新时间在左，设置按钮在右。
+    private var footer: some View {
+        HStack {
+            if let status {
+                StatusCapsule(text: status)
+            }
+            Spacer(minLength: 0)
+            Button { isMenuOpen.toggle() } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundStyle(Palette.ink)
+                    .frame(width: Metrics.footerHeight, height: Metrics.footerHeight)
+                    .background(isMenuOpen ? AnyShapeStyle(Palette.lightButton) : AnyShapeStyle(.clear), in: Circle())
+                    .contentShape(Circle())
+                    .animation(Motion.dropdown, value: isMenuOpen)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("设置")
+        }
+        .frame(height: Metrics.footerHeight)
+    }
+
+    /// 设置下拉栏从底栏的按钮处向上展开。它盖在卡片上，不改变面板高度，所以不会触发窗口缩放。
+    private var dropdownLayer: some View {
+        ZStack(alignment: .bottomTrailing) {
+            if isMenuOpen {
+                // 点下拉栏以外的地方收起它。
+                Color.clear.contentShape(Rectangle()).onTapGesture { isMenuOpen = false }
+            }
+            SettingsDropdown(store: store, dismiss: { isMenuOpen = false })
+                .scaleEffect(isMenuOpen ? 1 : Motion.hiddenDropdownScale, anchor: .bottomTrailing)
+                .opacity(isMenuOpen ? 1 : 0)
+                .allowsHitTesting(isMenuOpen)
+                .accessibilityHidden(!isMenuOpen)
+                .padding(.trailing, Metrics.padding)
+                .padding(.bottom, Metrics.padding + Metrics.footerHeight + Metrics.dropdownGap)
+        }
+        .animation(Motion.dropdown, value: isMenuOpen)
     }
 
     /// 可以显示在菜单栏和 Dock 的行带一个眼睛按钮；点亮的是正在显示的额度。
@@ -104,37 +189,6 @@ struct QuotaPanel: View {
             return [error, store.updatedAgo].compactMap { $0 }.joined(separator: " · ")
         }
         return store.updatedAgo
-    }
-
-    // macOS 27 默认隐藏菜单项图标，所以菜单项只用文字。
-    private var settingsMenu: some View {
-        Menu {
-            Button("立即刷新") { store.refresh() }
-                .keyboardShortcut("r")
-                .disabled(store.isRefreshing)
-            Divider()
-            // 两处只剩一处显示时，禁用它的开关，避免应用无处可见。
-            Toggle("在菜单栏显示", isOn: $showInMenuBar).disabled(!showInDock)
-            Toggle("在 Dock 显示", isOn: $showInDock).disabled(!showInMenuBar)
-            Divider()
-            Toggle("显示 Claude / GPT", isOn: $showThirdParty)
-            Picker("刷新间隔", selection: $refreshIntervalMinutes) {
-                ForEach(RefreshInterval.choices, id: \.self) { Text("\($0) 分钟").tag($0) }
-            }
-            .pickerStyle(.menu)
-            Divider()
-            Button("退出") { NSApplication.shared.terminate(nil) }
-                .keyboardShortcut("q")
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 15, weight: .heavy))
-                .foregroundStyle(Palette.ink)
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .padding(.vertical, 4)
-        .accessibilityLabel("设置")
     }
 }
 
@@ -337,5 +391,107 @@ private struct MenuBarEye: View {
         .buttonStyle(.plain)
         .accessibilityLabel("设为主要显示项")
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// 底栏设置按钮展开的下拉栏。
+private struct SettingsDropdown: View {
+    let store: QuotaStore
+    let dismiss: () -> Void
+
+    @AppStorage(SettingsKey.showInMenuBar) private var showInMenuBar = true
+    @AppStorage(SettingsKey.showInDock) private var showInDock = true
+    @AppStorage(SettingsKey.showThirdParty) private var showThirdParty = false
+    @AppStorage(RefreshInterval.defaultsKey) private var refreshIntervalMinutes = RefreshInterval.defaultMinutes
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DropdownRow(title: "立即刷新", isEnabled: !store.isRefreshing) {
+                store.refresh()
+                dismiss()
+            }
+            .keyboardShortcut("r")
+            divider
+            // 两处只剩一处显示时，禁用它的开关，避免应用无处可见。
+            DropdownRow(title: "在菜单栏显示", isOn: showInMenuBar, isEnabled: showInDock) { showInMenuBar.toggle() }
+            DropdownRow(title: "在 Dock 显示", isOn: showInDock, isEnabled: showInMenuBar) { showInDock.toggle() }
+            DropdownRow(title: "显示 Claude / GPT", isOn: showThirdParty) { showThirdParty.toggle() }
+            intervalRow
+            divider
+            DropdownRow(title: "退出") { NSApplication.shared.terminate(nil) }
+                .keyboardShortcut("q")
+        }
+        .padding(6)
+        .frame(width: Metrics.dropdownWidth)
+        .background(Palette.cardFill, in: shape)
+        .background(Color(white: 0.9), in: shape) // 垫一层不透明底色，卡片内容不会透出来
+        .overlay(shape.strokeBorder(Palette.rimLight(top: 1, bottom: 0.5), lineWidth: 1))
+        .overlay(shape.stroke(.black.opacity(0.1), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
+    }
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Metrics.dropdownCornerRadius, style: .continuous)
+    }
+
+    private var divider: some View {
+        Rectangle().fill(.black.opacity(0.08)).frame(height: 0.5).padding(.vertical, 4)
+    }
+
+    private var intervalRow: some View {
+        HStack(spacing: 4) {
+            Text("刷新间隔").font(.system(size: 13))
+            Spacer(minLength: 0)
+            ForEach(RefreshInterval.choices, id: \.self) { minutes in
+                let isSelected = minutes == refreshIntervalMinutes
+                Button { refreshIntervalMinutes = minutes } label: {
+                    Text("\(minutes)")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(isSelected ? Color.white : Palette.ink)
+                        .frame(width: 26, height: 20)
+                        .background(isSelected ? AnyShapeStyle(Palette.darkButton) : AnyShapeStyle(Palette.lightButton), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            Text("分钟").font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: Metrics.dropdownRowHeight)
+    }
+}
+
+/// 鼠标是否停在某一行上。
+private final class HoverState: ObservableObject {
+    @Published var isHovering = false
+}
+
+/// 下拉栏里的一行：文字在左，开着的开关在右显示对勾，鼠标移上去时高亮。
+private struct DropdownRow: View {
+    let title: String
+    var isOn: Bool?
+    var isEnabled = true
+    let action: () -> Void
+
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text(title).font(.system(size: 13))
+                Spacer(minLength: 0)
+                if isOn == true {
+                    Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+                }
+            }
+            .foregroundStyle(Palette.ink)
+            .padding(.horizontal, 10)
+            .frame(height: Metrics.dropdownRowHeight)
+            .background(.black.opacity(hover.isHovering && isEnabled ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.4)
+        .onHover { hover.isHovering = $0 }
     }
 }

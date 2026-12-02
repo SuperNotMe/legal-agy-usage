@@ -4,7 +4,7 @@ import AppKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = QuotaStore()
-    private lazy var panel = QuotaPanelWindow(rootView: QuotaPanel(store: store))
+    private lazy var panel = QuotaPanelWindow(store: store)
     private lazy var statusItem = StatusItemController(store: store, panel: panel)
     private lazy var dockTile = DockTileController(store: store)
     private var presenceObservations: [NSKeyValueObservation] = []
