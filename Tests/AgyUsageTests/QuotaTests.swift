@@ -344,9 +344,9 @@ func dockWindowTagIsShortLabel(id: String, tag: String) {
     #expect(dockWindowTag(id) == tag)
 }
 
-private let litCases: [(percent: Int, lit: Int)] = [(0, 0), (1, 1), (3, 1), (50, 7), (96, 13), (97, 14), (100, 14)]
+private let fillCases: [(percent: Int, width: Double)] = [(0, 0), (1, 6), (5, 6), (50, 39.5), (100, 79), (120, 79)]
 
-@Test(arguments: litCases)
-func dockSegmentsLightAtLeastOneAboveZero(percent: Int, lit: Int) {
-    #expect(litSegmentCount(percent: percent, of: 14) == lit)
+@Test(arguments: fillCases)
+func dockBarFillsAtLeastOneDotAboveZero(percent: Int, width: Double) {
+    #expect(barFillWidth(percent: percent, totalWidth: 79, height: 6) == width)
 }

@@ -81,11 +81,11 @@ func dockWindowTag(_ id: String) -> String {
     return String(window.prefix(5)).uppercased()
 }
 
-/// 分段进度条点亮几格。0% 不亮；大于 0% 时至少亮 1 格，避免看起来像已用完。
-func litSegmentCount(percent: Int, of count: Int) -> Int {
+/// 胶囊进度条填充部分的宽度。0% 不填充；大于 0% 时至少是一个圆点（宽度等于条高），避免看起来像已用完。
+func barFillWidth(percent: Int, totalWidth: Double, height: Double) -> Double {
     guard percent > 0 else { return 0 }
-    let lit = Int((Double(count) * Double(percent) / 100).rounded())
-    return min(max(lit, 1), count)
+    let width = totalWidth * Double(min(percent, 100)) / 100
+    return max(width, height)
 }
 
 private func lowestPercent(_ rows: [QuotaRow]) -> Int? {
