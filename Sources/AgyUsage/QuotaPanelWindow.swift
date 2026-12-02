@@ -26,6 +26,8 @@ final class QuotaPanelWindow: NSPanel {
         hasShadow = true
         level = .popUpMenu
         isReleasedWhenClosed = false
+        // 面板是固定的浅色玻璃风格，不跟随系统深色模式。
+        appearance = NSAppearance(named: .aqua)
 
         // 窗口尺寸跟随 SwiftUI 内容。
         let hostingController = NSHostingController(rootView: rootView)
